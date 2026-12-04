@@ -52,6 +52,7 @@ export default function NetworkMap({ ports, services, base }: Props) {
   useEffect(() => {
     let cancelled = false;
     let map: LeafletMap | undefined;
+    let observer: ResizeObserver | undefined;
 
     async function build(): Promise<void> {
       try {
@@ -66,12 +67,44 @@ export default function NetworkMap({ ports, services, base }: Props) {
         });
         mapRef.current = map;
 
-        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
           maxZoom: 12,
           minZoom: 2,
           attribution:
             '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-        }).addTo(map);
+        });
+
+        /*
+         * Tell the difference between "a tile 404ed at the edge of the world",
+         * which is routine, and "this network does not allow the tile service",
+         * which deserves the fallback. Only the second can happen without a
+         * single tile ever arriving, so one success disarms it permanently.
+         */
+        let anyTileArrived = false;
+        let failures = 0;
+        tiles.on('tileload', () => {
+          anyTileArrived = true;
+        });
+        tiles.on('tileerror', () => {
+          if (anyTileArrived || cancelled) return;
+          failures += 1;
+          if (failures >= 4) setStatus('failed');
+        });
+
+        tiles.addTo(map);
+
+        /*
+         * Leaflet measures the container once, when the map is created. The
+         * container is sized by CSS that can change under it - the height is
+         * one value on a phone and another from the `lg` breakpoint up, and
+         * the page's own layout settles after fonts load - so the measurement
+         * has to be refreshed rather than trusted.
+         */
+        map.invalidateSize();
+        if (typeof ResizeObserver !== 'undefined') {
+          observer = new ResizeObserver(() => mapRef.current?.invalidateSize());
+          observer.observe(containerRef.current);
+        }
 
         setStatus('ready');
       } catch {
@@ -83,6 +116,7 @@ export default function NetworkMap({ ports, services, base }: Props) {
 
     return () => {
       cancelled = true;
+      observer?.disconnect();
       map?.remove();
       mapRef.current = null;
     };
@@ -201,14 +235,40 @@ export default function NetworkMap({ ports, services, base }: Props) {
       </p>
 
       <div className="relative mt-4 overflow-hidden rounded-2xl border border-navy-200">
+        {/*
+          The container is mounted at its full size from the very first paint,
+          and its className never changes afterwards. Both of those matter.
+
+          It used to be given `hidden` until the map reported itself ready,
+          which meant Leaflet was initialised on a display:none element of zero
+          width and height. A map that believes it is zero pixels across needs
+          no tiles, so it requested none, and nothing ever told it otherwise
+          once the element was given a height. The result was an empty frame on
+          every machine.
+
+          The second half of the rule is just as easy to undo: React owns this
+          element's className, so recomputing it from state wipes the
+          `leaflet-container` classes that Leaflet adds to it on creation.
+
+          The loading and failure states are therefore drawn over the map
+          rather than in place of it.
+        */}
+        <div
+          ref={containerRef}
+          className="h-[28rem] w-full lg:h-[34rem]"
+          // The map is decorative relative to the table below it: everything it
+          // shows is available there, in a form that works with a keyboard.
+          role="presentation"
+        />
+
         {status === 'loading' && (
-          <div className="flex h-[28rem] items-center justify-center bg-navy-50">
+          <div className="absolute inset-0 flex items-center justify-center bg-navy-50">
             <p className="text-sm text-navy-600">Loading the map&hellip;</p>
           </div>
         )}
 
         {status === 'failed' && (
-          <div className="flex h-[28rem] items-center justify-center bg-navy-50 px-6">
+          <div className="absolute inset-0 flex items-center justify-center bg-navy-50 px-6">
             <div className="max-w-md text-center">
               <p className="font-display text-lg font-semibold text-navy-900">
                 The map could not be loaded
@@ -220,14 +280,6 @@ export default function NetworkMap({ ports, services, base }: Props) {
             </div>
           </div>
         )}
-
-        <div
-          ref={containerRef}
-          className={status === 'ready' ? 'h-[28rem] w-full lg:h-[34rem]' : 'hidden'}
-          // The map is decorative relative to the table below it: everything it
-          // shows is available there, in a form that works with a keyboard.
-          role="presentation"
-        />
       </div>
     </div>
   );

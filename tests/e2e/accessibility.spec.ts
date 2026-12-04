@@ -19,6 +19,7 @@ const PAGES = [
   { path: '/routes/eastmed', name: 'route detail' },
   { path: '/ports', name: 'port directory' },
   { path: '/ports/barcelona', name: 'port detail' },
+  { path: '/ports/map', name: 'network map' },
   { path: '/fleet', name: 'fleet register' },
   { path: '/fleet/caroline-herschel', name: 'vessel detail' },
   { path: '/fleet/spirit', name: 'spirit of the vessels' },
