@@ -34,3 +34,22 @@ Development Goals instead. Both appear on the legacy site, so both are presented
 question for the product owner; see `docs/open-questions.md`.
 
 Owned by Escola Europea de Short Sea Shipping AEIE. Not covered by the site licence.
+
+## src/data/worldLand.ts — the coastline on the network charts
+
+The land drawn behind the route lines on the home page, the routes index and every route page.
+
+- **Source:** [Natural Earth](https://www.naturalearthdata.com/) 1:110m "land", via
+  [nvkelso/natural-earth-vector](https://github.com/nvkelso/natural-earth-vector).
+- **Licence:** [public domain](https://www.naturalearthdata.com/about/terms-of-use/). Natural Earth
+  asks for neither permission nor attribution. The credit here is courtesy, not an obligation.
+- **How it got here:** `scripts/build-world-land.mjs` simplifies the polygons and writes the
+  generated file, which is checked in so that a build never touches the network. Re-run the script
+  only to change the simplification.
+- **Why it is vendored rather than fetched from a tile service:** these charts sit above the fold on
+  the home page and on every route page. Tiles would mean a mapping library and a stream of
+  third-party requests before the first sentence is read, and would hand every visitor's IP address
+  to a tile host on every page view. The full slippy map at `/ports/map` does use OpenStreetMap
+  tiles, because a visitor chooses to open that page.
+- **What it is not:** a survey. It is simplified to about a quarter of a degree, so a river port
+  such as Antwerp or Hamburg sits on drawn land. Nothing should ever be measured from it.

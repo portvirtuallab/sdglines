@@ -2,6 +2,7 @@
 import { getPortById, ports as allPorts } from '@/data/ports';
 import { services as allServices } from '@/data/services';
 import type { Port, Service } from '@/types/content';
+import { WORLD_LAND, type LandRing } from '@/data/worldLand';
 
 /**
  * A chart of the SDG Lines network, drawn as inline SVG.
@@ -69,6 +70,69 @@ function isInBounds(port: Port): boolean {
   return lon >= west && lon <= east && lat >= south && lat <= north;
 }
 
+/* -------------------------------------------------------------------------
+   Coastline.
+
+   The chart used to plot real ports onto an empty rectangle, which asks the
+   reader to already know where Valencia is before the picture can tell them
+   anything. The land comes from src/data/worldLand.ts, generated from public
+   domain Natural Earth data by scripts/build-world-land.mjs. It is drawn in
+   currentColor at a low opacity, so it adapts to the dark panels these charts
+   sit in and stays a background rather than becoming the subject.
+   ---------------------------------------------------------------------- */
+
+/** How far outside the viewBox geometry is allowed to reach, in SVG units. */
+const LAND_MARGIN = 120;
+
+/**
+ * Pull a projected coordinate back to just outside the frame.
+ *
+ * Rings such as Eurasia run thousands of degrees past the bounds, and carrying
+ * those coordinates into the markup would cost more bytes than the whole rest
+ * of the chart. Clamping only moves points that are already outside the
+ * viewBox, where nothing is drawn, so the coastline inside the frame is
+ * untouched. This is a saving in file size, not a clipping algorithm.
+ */
+function clampToFrame(value: number, max: number): number {
+  return Math.max(-LAND_MARGIN, Math.min(max + LAND_MARGIN, value));
+}
+
+/** True when a ring's bounding box overlaps the drawn bounds at all. */
+function ringTouchesBounds(ring: LandRing): boolean {
+  let minLon = Infinity;
+  let maxLon = -Infinity;
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+
+  for (const [lon, lat] of ring) {
+    if (lon < minLon) minLon = lon;
+    if (lon > maxLon) maxLon = lon;
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
+  }
+
+  return maxLon >= west && minLon <= east && maxLat >= south && minLat <= north;
+}
+
+const landPath = WORLD_LAND.filter(ringTouchesBounds)
+  .map((ring) => {
+    const points: [number, number][] = [];
+
+    for (const [lon, lat] of ring) {
+      const [x, y] = project([lat, lon]);
+      const point: [number, number] = [clampToFrame(x, VIEW_W), clampToFrame(y, VIEW_H)];
+      const previous = points[points.length - 1];
+      // Clamping collapses long runs outside the frame onto one spot.
+      if (previous && previous[0] === point[0] && previous[1] === point[1]) continue;
+      points.push(point);
+    }
+
+    if (points.length < 3) return '';
+    return `${points.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x} ${y}`).join('')}Z`;
+  })
+  .filter(Boolean)
+  .join('');
+
 /** One polyline per service, clipped to the ports inside the bounds. */
 const routeLines = services.map((service) => {
   const points = service.rotation
@@ -123,6 +187,24 @@ const accessibleDescription =
         </feMerge>
       </filter>
     </defs>
+
+    <!-- Land. Under the graticule and the routes, which is where a background
+         belongs: it is here so the reader can see where the ports are, not to
+         be read in its own right. -->
+    {
+      landPath && (
+        <path
+          d={landPath}
+          fill="currentColor"
+          fill-opacity="0.11"
+          fill-rule="evenodd"
+          stroke="currentColor"
+          stroke-opacity="0.26"
+          stroke-width="1"
+          stroke-linejoin="round"
+        />
+      )
+    }
 
     <!-- Graticule -->
     <g stroke="currentColor" stroke-width="1" opacity="0.14">
